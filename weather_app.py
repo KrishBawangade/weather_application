@@ -51,6 +51,9 @@ class WeatherApp:
         self._create_forecast_section()
         self._create_footer()
 
+        # Load a default location on startup
+        self.root.after(100, lambda: self._trigger_default_search("New York"))
+
     def _setup_style(self):
         # Configure basic TTK styling to integrate with the dark theme
         style = ttk.Style()
@@ -87,18 +90,15 @@ class WeatherApp:
         search_frame.pack(fill="x", padx=25)
 
         # Modern flat text field with a subtle dark border
-        entry_container = tk.Frame(search_frame, bg=self.colors["card"], bd=1, relief="flat", padx=10, pady=5)
-        entry_container.pack(side="left", fill="x", expand=True, marginRight=10) # note: standard tkinter does not have marginRight, we'll pack with padx instead
-        entry_container.pack_forget() # reset pack to do it properly with padx
-        
-        entry_container.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self.entry_container = tk.Frame(search_frame, bg=self.colors["card"], bd=1, relief="flat", padx=10, pady=5)
+        self.entry_container.pack(side="left", fill="x", expand=True, padx=(0, 10))
 
         self.search_var = tk.StringVar()
         self.search_entry = tk.Entry(
-            entry_container, 
+            self.entry_container, 
             textvariable=self.search_var, 
             font=self.fonts["body"], 
-            fg=self.colors["text_primary"], 
+            fg=self.colors["text_muted"], 
             bg=self.colors["card"], 
             bd=0, 
             insertbackground=self.colors["text_primary"]
@@ -126,12 +126,20 @@ class WeatherApp:
         )
         self.search_btn.pack(side="right")
 
+        # Smooth hover effect for Search button
+        self.search_btn.bind("<Enter>", lambda e: self.search_btn.config(bg=self.colors["accent_hover"]))
+        self.search_btn.bind("<Leave>", lambda e: self.search_btn.config(bg=self.colors["accent"]))
+
     def _clear_placeholder(self, event):
+        self.entry_container.config(bg=self.colors["divider"])
+        self.search_entry.config(bg=self.colors["divider"])
         if self.search_var.get() == "Enter city name (e.g. New York)...":
             self.search_var.set("")
             self.search_entry.config(fg=self.colors["text_primary"])
 
     def _restore_placeholder(self, event):
+        self.entry_container.config(bg=self.colors["card"])
+        self.search_entry.config(bg=self.colors["card"])
         if not self.search_var.get().strip():
             self.search_var.set("Enter city name (e.g. New York)...")
             self.search_entry.config(fg=self.colors["text_muted"])
@@ -252,6 +260,8 @@ class WeatherApp:
             cursor="hand2"
         )
         self.btn_daily.pack(side="left", padx=5)
+        self.btn_daily.bind("<Enter>", lambda e: self._on_btn_hover(self.btn_daily, self.forecast_mode == "daily"))
+        self.btn_daily.bind("<Leave>", lambda e: self._on_btn_leave(self.btn_daily, self.forecast_mode == "daily"))
 
         self.btn_hourly = tk.Button(
             toggle_frame,
@@ -266,6 +276,8 @@ class WeatherApp:
             cursor="hand2"
         )
         self.btn_hourly.pack(side="left", padx=5)
+        self.btn_hourly.bind("<Enter>", lambda e: self._on_btn_hover(self.btn_hourly, self.forecast_mode == "hourly"))
+        self.btn_hourly.bind("<Leave>", lambda e: self._on_btn_leave(self.btn_hourly, self.forecast_mode == "hourly"))
 
         # Container for forecast cards
         self.forecast_grid = tk.Frame(forecast_container, bg=self.colors["bg"])
@@ -348,6 +360,21 @@ class WeatherApp:
         if self.current_unit == "F":
             return f"{round(self.to_fahrenheit(temp_c))}°F"
         return f"{round(temp_c)}°C"
+
+    def _trigger_default_search(self, city: str):
+        self.search_var.set(city)
+        self.search_entry.config(fg=self.colors["text_primary"])
+        self.search_location()
+
+    def _on_btn_hover(self, btn, is_active):
+        if is_active:
+            return
+        btn.config(fg=self.colors["text_primary"])
+
+    def _on_btn_leave(self, btn, is_active):
+        if is_active:
+            return
+        btn.config(fg=self.colors["text_muted"])
 
     def search_location(self):
         query = self.search_var.get().strip()
