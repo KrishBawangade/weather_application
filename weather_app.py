@@ -8,7 +8,7 @@ from weather_service import WeatherService, WeatherServiceError
 class WeatherApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("Skyline Weather")
+        self.root.title("AetherCast")
         self.root.geometry("480x720")
         self.root.configure(bg="#121214")
         self.root.resizable(False, False)
@@ -47,8 +47,24 @@ class WeatherApp:
         self._setup_style()
         self._create_header()
         self._create_search_bar()
-        self._create_current_weather_card()
-        self._create_forecast_section()
+
+        # Parent container for weather content states
+        self.content_container = tk.Frame(self.root, bg=self.colors["bg"])
+        self.content_container.pack(fill="both", expand=True)
+
+        # 1. Weather Info Frame (Default visible state container)
+        self.weather_info_frame = tk.Frame(self.content_container, bg=self.colors["bg"])
+        self.weather_info_frame.pack(fill="both", expand=True)
+
+        self._create_current_weather_card(self.weather_info_frame)
+        self._create_forecast_section(self.weather_info_frame)
+
+        # 2. Loading State Frame
+        self._create_loading_frame(self.content_container)
+
+        # 3. Error State Frame
+        self._create_error_frame(self.content_container)
+
         self._create_footer()
 
         # Load a default location on startup
@@ -69,7 +85,7 @@ class WeatherApp:
         # App title & subtitle
         title_label = tk.Label(
             header_frame, 
-            text="SKYLINE WEATHER", 
+            text="AETHERCAST", 
             font=self.fonts["title"], 
             fg=self.colors["text_primary"], 
             bg=self.colors["bg"]
@@ -144,9 +160,9 @@ class WeatherApp:
             self.search_var.set("Enter city name (e.g. New York)...")
             self.search_entry.config(fg=self.colors["text_muted"])
 
-    def _create_current_weather_card(self):
+    def _create_current_weather_card(self, parent):
         # Current weather container card
-        self.card = tk.Frame(self.root, bg=self.colors["card"], padx=20, pady=20, bd=0)
+        self.card = tk.Frame(parent, bg=self.colors["card"], padx=20, pady=20, bd=0)
         self.card.pack(fill="x", padx=25, pady=15)
 
         # Top row: City Name & Unit Toggle
@@ -226,8 +242,8 @@ class WeatherApp:
         )
         self.feels_like_val.pack(side="left", expand=True)
 
-    def _create_forecast_section(self):
-        forecast_container = tk.Frame(self.root, bg=self.colors["bg"])
+    def _create_forecast_section(self, parent):
+        forecast_container = tk.Frame(parent, bg=self.colors["bg"])
         forecast_container.pack(fill="both", expand=True, padx=25, pady=(5, 15))
 
         # Header row for forecast section
@@ -326,32 +342,200 @@ class WeatherApp:
         3: ("Overcast", "☁️"),
         45: ("Fog", "🌫️"),
         48: ("Depositing rime fog", "🌫️"),
-        51: ("Light drizzle", "🌧️"),
-        53: ("Moderate drizzle", "🌧️"),
+        51: ("Light drizzle", "🌦️"),
+        53: ("Moderate drizzle", "🌦️"),
         55: ("Dense drizzle", "🌧️"),
-        56: ("Light freezing drizzle", "🌧️"),
-        57: ("Dense freezing drizzle", "🌧️"),
+        56: ("Light freezing drizzle", "🌨️"),
+        57: ("Dense freezing drizzle", "🌨️"),
         61: ("Slight rain", "🌧️"),
         63: ("Moderate rain", "🌧️"),
         65: ("Heavy rain", "🌧️"),
-        66: ("Light freezing rain", "🌧️"),
-        67: ("Heavy freezing rain", "🌧️"),
-        71: ("Slight snow fall", "❄️"),
+        66: ("Light freezing rain", "🌨️"),
+        67: ("Heavy freezing rain", "🌨️"),
+        71: ("Slight snow fall", "🌨️"),
         73: ("Moderate snow fall", "❄️"),
         75: ("Heavy snow fall", "❄️"),
         77: ("Snow grains", "❄️"),
         80: ("Slight rain showers", "🌦️"),
-        81: ("Moderate rain showers", "🌦️"),
-        82: ("Violent rain showers", "🌦️"),
-        85: ("Slight snow showers", "❄️"),
+        81: ("Moderate rain showers", "🌧️"),
+        82: ("Violent rain showers", "🌧️"),
+        85: ("Slight snow showers", "🌨️"),
         86: ("Heavy snow showers", "❄️"),
-        95: ("Thunderstorm", "⛈️"),
+        95: ("Thunderstorm", "🌩️"),
         96: ("Thunderstorm with slight hail", "⛈️"),
         99: ("Thunderstorm with heavy hail", "⛈️")
     }
 
     def get_wmo_info(self, code: int) -> tuple:
         return self.WMO_CODES.get(code, ("Unknown conditions", "❓"))
+
+    def update_theme_accent(self, weather_code: int):
+        """Dynamically updates the UI accent colors based on the weather condition."""
+        if weather_code in (0, 1):
+            accent = "#F77F00"        # Warm amber/orange for sunny/clear
+            accent_hover = "#D66800"
+        elif weather_code in (2, 3, 45, 48):
+            accent = "#8D99AE"        # Soft silver/slate for cloudy/foggy
+            accent_hover = "#6C7A89"
+        elif weather_code in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82):
+            accent = "#00B4D8"        # Bright aqua/blue for rain/drizzle
+            accent_hover = "#0096C7"
+        elif weather_code in (71, 73, 75, 77, 85, 86):
+            accent = "#A2D2FF"        # Crisp ice blue for snow/freezing
+            accent_hover = "#90E0EF"
+        elif weather_code in (95, 96, 99):
+            accent = "#8338EC"        # Electric purple for thunderstorms
+            accent_hover = "#7209B7"
+        else:
+            accent = "#3A86FF"        # Default blue accent
+            accent_hover = "#2563EB"
+
+        self.colors["accent"] = accent
+        self.colors["accent_hover"] = accent_hover
+
+        # Dynamically apply new accent colors to active UI elements
+        self.search_btn.config(bg=self.colors["accent"], activebackground=self.colors["accent_hover"])
+        self.condition_label.config(fg=self.colors["accent"])
+        self.unit_btn.config(fg=self.colors["accent"], activeforeground=self.colors["accent"])
+
+        # Dynamically apply color to loading icon too if it exists
+        if hasattr(self, "loading_icon"):
+            self.loading_icon.config(fg=self.colors["accent"])
+
+    def _create_loading_frame(self, parent):
+        self.loading_frame = tk.Frame(parent, bg=self.colors["bg"])
+        self.is_loading = False
+
+        # Card container for loading
+        loading_card = tk.Frame(self.loading_frame, bg=self.colors["card"], padx=30, pady=60)
+        loading_card.pack(fill="both", expand=True, padx=25, pady=15)
+
+        # Loading animated icon label
+        self.loading_icon = tk.Label(
+            loading_card,
+            text="🌎",
+            font=("Segoe UI", 48),
+            fg=self.colors["accent"],
+            bg=self.colors["card"]
+        )
+        self.loading_icon.pack(expand=True, pady=(40, 10))
+
+        # Loading text label
+        self.loading_lbl = tk.Label(
+            loading_card,
+            text="Locating city...",
+            font=self.fonts["subtitle"],
+            fg=self.colors["text_secondary"],
+            bg=self.colors["card"]
+        )
+        self.loading_lbl.pack(expand=True, pady=(0, 40))
+
+    def _create_error_frame(self, parent):
+        self.error_frame = tk.Frame(parent, bg=self.colors["bg"])
+
+        # Styled Error Card
+        error_card = tk.Frame(self.error_frame, bg="#241E1E", bd=1, relief="solid", highlightthickness=0)
+        error_card.pack(fill="both", expand=True, padx=25, pady=15)
+
+        # Error Icon
+        error_icon = tk.Label(
+            error_card,
+            text="⚠️",
+            font=("Segoe UI", 48),
+            fg="#FF5C5C",
+            bg="#241E1E"
+        )
+        error_icon.pack(pady=(40, 10))
+
+        # Error Title
+        error_title = tk.Label(
+            error_card,
+            text="Location Not Found",
+            font=self.fonts["section"],
+            fg="#FF5C5C",
+            bg="#241E1E"
+        )
+        error_title.pack(pady=5)
+
+        # Error Details Description
+        self.error_details_label = tk.Label(
+            error_card,
+            text="We couldn't locate that city. Please check the spelling.",
+            font=self.fonts["body"],
+            fg=self.colors["text_secondary"],
+            bg="#241E1E",
+            wraplength=320,
+            justify="center"
+        )
+        self.error_details_label.pack(pady=10, padx=20)
+
+        # Dismiss button
+        self.retry_btn = tk.Button(
+            error_card,
+            text="Dismiss",
+            command=self.show_weather_state,
+            font=self.fonts["body_bold"],
+            fg=self.colors["text_primary"],
+            bg="#3E2727",
+            activebackground="#5A3A3A",
+            activeforeground=self.colors["text_primary"],
+            bd=0,
+            padx=20,
+            pady=6,
+            cursor="hand2"
+        )
+        self.retry_btn.pack(pady=(20, 40))
+        
+        self.retry_btn.bind("<Enter>", lambda e: self.retry_btn.config(bg="#5A3A3A"))
+        self.retry_btn.bind("<Leave>", lambda e: self.retry_btn.config(bg="#3E2727"))
+
+    def _animate_loading(self, step=0):
+        if not self.is_loading:
+            return
+        
+        # Cycle through loading phrases
+        phrases = [
+            "Searching sky charts",
+            "Fetching current conditions",
+            "Reading satellite feeds",
+            "Compiling forecast data"
+        ]
+        dots = "." * (step % 4)
+        phrase = phrases[(step // 4) % len(phrases)]
+        self.loading_lbl.config(text=f"{phrase}{dots}")
+        
+        # Rotate emoji icon
+        emojis = ["🌎", "🌍", "🌏"]
+        self.loading_icon.config(text=emojis[step % len(emojis)])
+        
+        self.root.after(300, lambda: self._animate_loading(step + 1))
+
+    def show_loading_state(self):
+        self.is_loading = True
+        self.weather_info_frame.pack_forget()
+        self.error_frame.pack_forget()
+        self.loading_frame.pack(fill="both", expand=True)
+        self._animate_loading()
+
+    def show_error_state(self, error_msg: str):
+        self.is_loading = False
+        self.loading_frame.pack_forget()
+        self.weather_info_frame.pack_forget()
+
+        friendly_msg = error_msg
+        if "Could not find coordinates" in error_msg:
+            friendly_msg = "We couldn't locate that city. Please verify the spelling and try again."
+        elif "Failed to reach" in error_msg or "Failed to fetch" in error_msg:
+            friendly_msg = "Network connectivity issue. Please check your internet connection and try again."
+        
+        self.error_details_label.config(text=friendly_msg)
+        self.error_frame.pack(fill="both", expand=True)
+
+    def show_weather_state(self):
+        self.is_loading = False
+        self.loading_frame.pack_forget()
+        self.error_frame.pack_forget()
+        self.weather_info_frame.pack(fill="both", expand=True)
 
     def to_fahrenheit(self, celsius: float) -> float:
         return (celsius * 9/5) + 32
@@ -379,11 +563,12 @@ class WeatherApp:
     def search_location(self):
         query = self.search_var.get().strip()
         if not query or query == "Enter city name (e.g. New York)...":
-            messagebox.showwarning("Input Error", "Please enter a valid city name.")
+            self.show_error_state("Please enter a valid city name.")
             return
         
         self.status_label.config(text=f"Searching for '{query}'...")
         self.search_btn.config(state="disabled")
+        self.show_loading_state()
         
         # Run API retrieval in a background thread to prevent UI freezing
         threading.Thread(target=self._search_thread, args=(query,), daemon=True).start()
@@ -401,12 +586,13 @@ class WeatherApp:
         self.location_name = loc["name"]
         self.weather_data = weather
         self.status_label.config(text="Weather data updated.")
+        self.show_weather_state()
         self.update_weather_display()
 
     def _on_search_error(self, error_msg: str):
         self.search_btn.config(state="normal")
         self.status_label.config(text="Search failed.")
-        messagebox.showerror("Weather Search Error", error_msg)
+        self.show_error_state(error_msg)
 
     def format_forecast_temp(self, temp_c: float) -> str:
         if self.current_unit == "F":
@@ -426,6 +612,9 @@ class WeatherApp:
         humidity = current.get("relative_humidity_2m", 0)
         wind_speed = current.get("wind_speed_10m", 0.0)
         code = current.get("weather_code", 0)
+
+        # Update dynamic colors before styling elements
+        self.update_theme_accent(code)
 
         desc, emoji = self.get_wmo_info(code)
 
