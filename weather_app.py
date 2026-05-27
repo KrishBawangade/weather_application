@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter import messagebox
 import threading
+from datetime import datetime
 from weather_service import WeatherService, WeatherServiceError
 
 class WeatherApp:
@@ -16,6 +17,7 @@ class WeatherApp:
         self.current_unit = "C"  # "C" or "F"
         self.weather_data = None
         self.location_name = ""
+        self.forecast_mode = "daily"  # "daily" or "hourly"
 
         # Theme color palette
         self.colors = {
@@ -220,14 +222,50 @@ class WeatherApp:
         forecast_container = tk.Frame(self.root, bg=self.colors["bg"])
         forecast_container.pack(fill="both", expand=True, padx=25, pady=(5, 15))
 
-        title = tk.Label(
-            forecast_container, 
+        # Header row for forecast section
+        header_row = tk.Frame(forecast_container, bg=self.colors["bg"])
+        header_row.pack(fill="x", pady=(0, 10))
+
+        self.forecast_title = tk.Label(
+            header_row, 
             text="5-DAY FORECAST", 
             font=self.fonts["section"], 
             fg=self.colors["text_secondary"], 
             bg=self.colors["bg"]
         )
-        title.pack(anchor="w", pady=(0, 10))
+        self.forecast_title.pack(side="left")
+
+        # Mode toggle frame
+        toggle_frame = tk.Frame(header_row, bg=self.colors["bg"])
+        toggle_frame.pack(side="right")
+
+        self.btn_daily = tk.Button(
+            toggle_frame,
+            text="Daily",
+            command=lambda: self.set_forecast_mode("daily"),
+            font=self.fonts["small"],
+            fg=self.colors["accent"],
+            bg=self.colors["bg"],
+            activebackground=self.colors["bg"],
+            activeforeground=self.colors["accent"],
+            bd=0,
+            cursor="hand2"
+        )
+        self.btn_daily.pack(side="left", padx=5)
+
+        self.btn_hourly = tk.Button(
+            toggle_frame,
+            text="Hourly",
+            command=lambda: self.set_forecast_mode("hourly"),
+            font=self.fonts["small"],
+            fg=self.colors["text_muted"],
+            bg=self.colors["bg"],
+            activebackground=self.colors["bg"],
+            activeforeground=self.colors["accent"],
+            bd=0,
+            cursor="hand2"
+        )
+        self.btn_hourly.pack(side="left", padx=5)
 
         # Container for forecast cards
         self.forecast_grid = tk.Frame(forecast_container, bg=self.colors["bg"])
@@ -343,6 +381,13 @@ class WeatherApp:
         self.status_label.config(text="Search failed.")
         messagebox.showerror("Weather Search Error", error_msg)
 
+    def format_forecast_temp(self, temp_c: float) -> str:
+        if self.current_unit == "F":
+            val = round(self.to_fahrenheit(temp_c))
+        else:
+            val = round(temp_c)
+        return f"{val}°"
+
     def update_weather_display(self):
         if not self.weather_data:
             return
@@ -364,7 +409,81 @@ class WeatherApp:
         self.wind_val.config(text=f"Wind: {wind_speed} km/h")
         self.feels_like_val.config(text=f"Feels like: {self.format_temp(feels_like_c)}")
 
-        # Forecast UI updates will be implemented in the next commit
+        # Update Forecast UI
+        if self.forecast_mode == "daily":
+            self.forecast_title.config(text="5-DAY FORECAST")
+            self.btn_daily.config(fg=self.colors["accent"], font=self.fonts["body_bold"])
+            self.btn_hourly.config(fg=self.colors["text_muted"], font=self.fonts["small"])
+
+            daily = self.weather_data.get("daily", {})
+            times = daily.get("time", [])
+            codes = daily.get("weather_code", [])
+            temps_max = daily.get("temperature_2m_max", [])
+            temps_min = daily.get("temperature_2m_min", [])
+
+            for i in range(5):
+                if i < len(times):
+                    # Day name
+                    try:
+                        date_obj = datetime.strptime(times[i], "%Y-%m-%d")
+                        day_str = date_obj.strftime("%a").upper()
+                    except ValueError:
+                        day_str = "---"
+
+                    code_val = codes[i] if i < len(codes) else 0
+                    _, day_emoji = self.get_wmo_info(code_val)
+
+                    max_t = temps_max[i] if i < len(temps_max) else 0.0
+                    min_t = temps_min[i] if i < len(temps_min) else 0.0
+                    temp_range_str = f"{self.format_forecast_temp(max_t)} / {self.format_forecast_temp(min_t)}"
+
+                    self.forecast_days[i]["day"].config(text=day_str)
+                    self.forecast_days[i]["icon"].config(text=day_emoji)
+                    self.forecast_days[i]["temp"].config(text=temp_range_str)
+        else:
+            self.forecast_title.config(text="HOURLY FORECAST")
+            self.btn_daily.config(fg=self.colors["text_muted"], font=self.fonts["small"])
+            self.btn_hourly.config(fg=self.colors["accent"], font=self.fonts["body_bold"])
+
+            hourly = self.weather_data.get("hourly", {})
+            times = hourly.get("time", [])
+            codes = hourly.get("weather_code", [])
+            temps = hourly.get("temperature_2m", [])
+
+            # Find matching start index
+            current_time_str = current.get("time", "")
+            start_idx = 0
+            if current_time_str in times:
+                start_idx = times.index(current_time_str)
+            else:
+                for idx, t in enumerate(times):
+                    if t >= current_time_str:
+                        start_idx = idx
+                        break
+            
+            # Show next 5 hours (start_idx + 1 to start_idx + 5)
+            for i in range(5):
+                idx = start_idx + i + 1
+                if idx < len(times):
+                    try:
+                        time_obj = datetime.strptime(times[idx], "%Y-%m-%dT%H:%M")
+                        hour_str = time_obj.strftime("%I %p").lstrip("0")
+                    except ValueError:
+                        hour_str = "---"
+
+                    code_val = codes[idx] if idx < len(codes) else 0
+                    _, hour_emoji = self.get_wmo_info(code_val)
+
+                    temp_val = temps[idx] if idx < len(temps) else 0.0
+                    temp_str = self.format_forecast_temp(temp_val)
+
+                    self.forecast_days[i]["day"].config(text=hour_str)
+                    self.forecast_days[i]["icon"].config(text=hour_emoji)
+                    self.forecast_days[i]["temp"].config(text=temp_str)
+
+    def set_forecast_mode(self, mode: str):
+        self.forecast_mode = mode
+        self.update_weather_display()
 
     def toggle_unit(self):
         if self.current_unit == "C":
