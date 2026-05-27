@@ -1,6 +1,8 @@
 import tkinter as tk
 from tkinter import ttk
 from tkinter import messagebox
+import threading
+from weather_service import WeatherService, WeatherServiceError
 
 class WeatherApp:
     def __init__(self, root):
@@ -12,6 +14,8 @@ class WeatherApp:
 
         # Application state
         self.current_unit = "C"  # "C" or "F"
+        self.weather_data = None
+        self.location_name = ""
 
         # Theme color palette
         self.colors = {
@@ -264,6 +268,49 @@ class WeatherApp:
         )
         self.status_label.pack()
 
+    # WMO Weather interpretation codes mapping to (Description, Emoji Icon)
+    WMO_CODES = {
+        0: ("Clear sky", "☀️"),
+        1: ("Mainly clear", "🌤️"),
+        2: ("Partly cloudy", "⛅"),
+        3: ("Overcast", "☁️"),
+        45: ("Fog", "🌫️"),
+        48: ("Depositing rime fog", "🌫️"),
+        51: ("Light drizzle", "🌧️"),
+        53: ("Moderate drizzle", "🌧️"),
+        55: ("Dense drizzle", "🌧️"),
+        56: ("Light freezing drizzle", "🌧️"),
+        57: ("Dense freezing drizzle", "🌧️"),
+        61: ("Slight rain", "🌧️"),
+        63: ("Moderate rain", "🌧️"),
+        65: ("Heavy rain", "🌧️"),
+        66: ("Light freezing rain", "🌧️"),
+        67: ("Heavy freezing rain", "🌧️"),
+        71: ("Slight snow fall", "❄️"),
+        73: ("Moderate snow fall", "❄️"),
+        75: ("Heavy snow fall", "❄️"),
+        77: ("Snow grains", "❄️"),
+        80: ("Slight rain showers", "🌦️"),
+        81: ("Moderate rain showers", "🌦️"),
+        82: ("Violent rain showers", "🌦️"),
+        85: ("Slight snow showers", "❄️"),
+        86: ("Heavy snow showers", "❄️"),
+        95: ("Thunderstorm", "⛈️"),
+        96: ("Thunderstorm with slight hail", "⛈️"),
+        99: ("Thunderstorm with heavy hail", "⛈️")
+    }
+
+    def get_wmo_info(self, code: int) -> tuple:
+        return self.WMO_CODES.get(code, ("Unknown conditions", "❓"))
+
+    def to_fahrenheit(self, celsius: float) -> float:
+        return (celsius * 9/5) + 32
+
+    def format_temp(self, temp_c: float) -> str:
+        if self.current_unit == "F":
+            return f"{round(self.to_fahrenheit(temp_c))}°F"
+        return f"{round(temp_c)}°C"
+
     def search_location(self):
         query = self.search_var.get().strip()
         if not query or query == "Enter city name (e.g. New York)...":
@@ -271,19 +318,65 @@ class WeatherApp:
             return
         
         self.status_label.config(text=f"Searching for '{query}'...")
-        # API logic will be integrated in future commits
+        self.search_btn.config(state="disabled")
+        
+        # Run API retrieval in a background thread to prevent UI freezing
+        threading.Thread(target=self._search_thread, args=(query,), daemon=True).start()
+
+    def _search_thread(self, query: str):
+        try:
+            loc = WeatherService.geocode_city(query)
+            weather = WeatherService.get_weather(loc["latitude"], loc["longitude"])
+            self.root.after(0, self._on_search_success, loc, weather)
+        except Exception as e:
+            self.root.after(0, self._on_search_error, str(e))
+
+    def _on_search_success(self, loc: dict, weather: dict):
+        self.search_btn.config(state="normal")
+        self.location_name = loc["name"]
+        self.weather_data = weather
+        self.status_label.config(text="Weather data updated.")
+        self.update_weather_display()
+
+    def _on_search_error(self, error_msg: str):
+        self.search_btn.config(state="normal")
+        self.status_label.config(text="Search failed.")
+        messagebox.showerror("Weather Search Error", error_msg)
+
+    def update_weather_display(self):
+        if not self.weather_data:
+            return
+
+        # Update Current Conditions Card
+        current = self.weather_data.get("current", {})
+        temp_c = current.get("temperature_2m", 0.0)
+        feels_like_c = current.get("apparent_temperature", temp_c)
+        humidity = current.get("relative_humidity_2m", 0)
+        wind_speed = current.get("wind_speed_10m", 0.0)
+        code = current.get("weather_code", 0)
+
+        desc, emoji = self.get_wmo_info(code)
+
+        self.city_label.config(text=self.location_name)
+        self.temp_label.config(text=self.format_temp(temp_c))
+        self.condition_label.config(text=f"{emoji} {desc}")
+        self.humidity_val.config(text=f"Humidity: {humidity}%")
+        self.wind_val.config(text=f"Wind: {wind_speed} km/h")
+        self.feels_like_val.config(text=f"Feels like: {self.format_temp(feels_like_c)}")
+
+        # Forecast UI updates will be implemented in the next commit
 
     def toggle_unit(self):
         if self.current_unit == "C":
             self.current_unit = "F"
-            self.unit_btn.config(text="°C")
-            self.status_label.config(text="Unit changed to Fahrenheit.")
-            # Data conversion logic will be integrated in future commits
+            self.unit_btn.config(text="°C")  # Show the unit to toggle TO
+            self.status_label.config(text="Unit switched to Fahrenheit.")
         else:
             self.current_unit = "C"
-            self.unit_btn.config(text="°F")
-            self.status_label.config(text="Unit changed to Celsius.")
-            # Data conversion logic will be integrated in future commits
+            self.unit_btn.config(text="°F")  # Show the unit to toggle TO
+            self.status_label.config(text="Unit switched to Celsius.")
+        
+        self.update_weather_display()
 
 if __name__ == "__main__":
     root = tk.Tk()
